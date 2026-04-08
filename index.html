@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BO3 人机五子棋</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f4f9;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 0;
+            padding: 20px;
+        }
+        h1 { margin-bottom: 10px; color: #333; }
+        .dashboard {
+            background: white;
+            padding: 15px 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+            text-align: center;
+            width: 400px;
+        }
+        .stats {
+            display: flex;
+            justify-content: space-between;
+            font-size: 1.1em;
+            font-weight: bold;
+            margin-bottom: 10px;
+            color: #444;
+        }
+        .status-text {
+            font-size: 1.2em;
+            color: #d9534f;
+            font-weight: bold;
+            min-height: 28px;
+        }
+        canvas {
+            background-color: #E2C288; /* 木板颜色 */
+            box-shadow: 2px 2px 8px rgba(0,0,0,0.3);
+            cursor: pointer;
+        }
+        button {
+            margin-top: 20px;
+            padding: 10px 20px;
+            font-size: 1em;
+            background-color: #5cb85c;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        button:hover { background-color: #4cae4c; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+
+    <h1>五子棋：三局两胜挑战</h1>
+    
+    <div class="dashboard">
+        <div class="stats">
+            <span>人类胜场: <span id="human-score">0</span></span>
+            <span>当前: 第 <span id="game-round">1</span> 局</span>
+            <span>AI胜场: <span id="ai-score">0</span></span>
+        </div>
+        <div class="status-text" id="status-text">准备开始游戏...</div>
+    </div>
+
+    <canvas id="board" width="460" height="460"></canvas>
+    <button id="restart-btn" onclick="startNewMatch()" style="display: none;">重新开始新一轮 BO3</button>
+
+    <script>
+        const canvas = document.getElementById('board');
+        const ctx = canvas.getContext('2d');
+        const statusText = document.getElementById('status-text');
+        const humanScoreEl = document.getElementById('human-score');
+        const aiScoreEl = document.getElementById('ai-score');
+        const gameRoundEl = document.getElementById('game-round');
+        const restartBtn = document.getElementById('restart-btn');
+
+        // 常量设置
+        const BOARD_SIZE = 15;
+        const CELL_SIZE = 30;
+        const MARGIN = 20;
+        const EMPTY = 0, BLACK = 1, WHITE = 2;
+
+        // 比赛状态变量 (BO3)
+        let humanWins = 0;
+        let aiWins = 0;
+        let gameCount = 1;
+        let firstStarter = Math.random() < 0.5 ? 'human' : 'ai'; // 随机分配第一局先手
+        let currentStarter = firstStarter;
+        let matchOver = false;
+
+        // 单局游戏状态变量
+        let board = [];
+        let currentPlayer = BLACK; // 黑棋永远先走
+        let gameActive = false;
+        let humanColor = 0;
+        let aiColor = 0;
+
+        // 初始化比赛
+        function startNewMatch() {
+            humanWins = 0;
+            aiWins = 0;
+            gameCount = 1;
+            matchOver = false;
+            firstStarter = Math.random() < 0.5 ? 'human' : 'ai';
+            currentStarter = firstStarter;
+            restartBtn.style.display = 'none';
+            updateScoreBoard();
+            startNewGame();
+        }
+
+        // 初始化单局游戏
+        function startNewGame() {
+            if (matchOver) return;
+            
+            // 初始化空棋盘阵列
+            board = Array.from({ length: BOARD_SIZE }, () => Array(BOARD_SIZE).fill(EMPTY));
+            gameActive = true;
+            currentPlayer = BLACK;
+
+            // 确定本局黑白棋分配
+            if (currentStarter === 'human') {
+                humanColor = BLACK;
+                aiColor = WHITE;
+                statusText.innerText = "本局你先手 (执黑) - 请落子";
+            } else {
+                humanColor = WHITE;
+                aiColor = BLACK;
+                statusText.innerText = "本局AI先手 (执黑) - AI思考中...";
+            }
+
+            drawBoard();
+            
+            // 如果AI先手，AI立刻下棋
+            if (currentStarter === 'ai') {
+                setTimeout(aiMove, 500); // 稍微延迟增加真实感
+            }
+        }
+
+        // 绘制棋盘网络
+        function drawBoard() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = "#E2C288";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.strokeStyle = "#000";
+            ctx.lineWidth = 1;
+            for (let i = 0; i < BOARD_SIZE; i++) {
+                // 横线
+                ctx.beginPath();
+                ctx.moveTo(MARGIN, MARGIN + i * CELL_SIZE);
+                ctx.lineTo(canvas.width - MARGIN, MARGIN + i * CELL_SIZE);
+                ctx.stroke();
+                // 竖线
+                ctx.beginPath();
+                ctx.moveTo(MARGIN + i * CELL_SIZE, MARGIN);
+                ctx.lineTo(MARGIN + i * CELL_SIZE, canvas.height - MARGIN);
+                ctx.stroke();
+            }
+
+            // 画天元和星位 (可选，提升美观度)
+            const starPoints = [[3,3], [11,3], [3,11], [11,11], [7,7]];
+            ctx.fillStyle = "#000";
+            starPoints.forEach(p => {
+                ctx.beginPath();
+                ctx.arc(MARGIN + p[0] * CELL_SIZE, MARGIN + p[1] * CELL_SIZE, 4, 0, 2 * Math.PI);
+                ctx.fill();
+            });
+
+            // 重绘所有已存在的棋子
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    if (board[r][c] !== EMPTY) {
+                        drawPiece(r, c, board[r][c]);
+                    }
+                }
+            }
+        }
+
+        // 绘制单颗棋子
+        function drawPiece(r, c, color) {
+            ctx.beginPath();
+            ctx.arc(MARGIN + c * CELL_SIZE, MARGIN + r * CELL_SIZE, 13, 0, 2 * Math.PI);
+            
+            // 简单的径向渐变让棋子有立体感
+            let gradient = ctx.createRadialGradient(
+                MARGIN + c * CELL_SIZE - 4, MARGIN + r * CELL_SIZE - 4, 2,
+                MARGIN + c * CELL_SIZE, MARGIN + r * CELL_SIZE, 13
+            );
+            
+            if (color === BLACK) {
+                gradient.addColorStop(0, '#666');
+                gradient.addColorStop(1, '#000');
+            } else {
+                gradient.addColorStop(0, '#fff');
+                gradient.addColorStop(1, '#ccc');
+            }
+            
+            ctx.fillStyle = gradient;
+            ctx.fill();
+        }
+
+        // 玩家点击事件
+        canvas.addEventListener('click', (e) => {
+            if (!gameActive || matchOver || currentPlayer !== humanColor) return;
+
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            // 算出距离最近的行列索引
+            const c = Math.round((x - MARGIN) / CELL_SIZE);
+            const r = Math.round((y - MARGIN) / CELL_SIZE);
+
+            if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board[r][c] === EMPTY) {
+                placePiece(r, c, humanColor);
+            }
+        });
+
+        // 落子逻辑
+        function placePiece(r, c, color) {
+            board[r][c] = color;
+            drawPiece(r, c, color);
+
+            if (checkWin(r, c, color)) {
+                handleGameEnd(color === humanColor ? 'human' : 'ai');
+                return;
+            }
+
+            if (checkDraw()) {
+                handleGameEnd('draw');
+                return;
+            }
+
+            // 切换回合
+            currentPlayer = currentPlayer === BLACK ? WHITE : BLACK;
+            
+            if (currentPlayer === aiColor) {
+                statusText.innerText = "AI思考中...";
+                setTimeout(aiMove, 100); // 避免阻塞UI
+            } else {
+                statusText.innerText = "轮到你了";
+            }
+        }
+
+        // 判断胜负 (四个方向)
+        function checkWin(r, c, color) {
+            const directions = [
+                [1, 0], [0, 1], [1, 1], [1, -1]
+            ];
+
+            for (let [dr, dc] of directions) {
+                let count = 1;
+                // 正向查找
+                for (let i = 1; i < 5; i++) {
+                    const nr = r + dr * i, nc = c + dc * i;
+                    if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE && board[nr][nc] === color) {
+                        count++;
+                    } else break;
+                }
+                // 反向查找
+                for (let i = 1; i < 5; i++) {
+                    const nr = r - dr * i, nc = c - dc * i;
+                    if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE && board[nr][nc] === color) {
+                        count++;
+                    } else break;
+                }
+                if (count >= 5) return true;
+            }
+            return false;
+        }
+
+        // 检查平局
+        function checkDraw() {
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    if (board[r][c] === EMPTY) return false;
+                }
+            }
+            return true;
+        }
+
+        // 处理单局结束
+        function handleGameEnd(winner) {
+            gameActive = false;
+            
+            if (winner === 'human') {
+                humanWins++;
+                statusText.innerText = "恭喜！你赢得了本局！";
+            } else if (winner === 'ai') {
+                aiWins++;
+                statusText.innerText = "遗憾，AI赢得了本局！";
+            } else {
+                statusText.innerText = "本局平局！";
+                // 平局不增加局数，重开当前局
+                setTimeout(startNewGame, 2000);
+                return;
+            }
+
+            updateScoreBoard();
+
+            // 检查 BO3 结果
+            if (humanWins >= 2 || aiWins >= 2) {
+                matchOver = true;
+                const finalWinner = humanWins >= 2 ? "人类" : "AI";
+                statusText.innerText = `比赛结束！${finalWinner} 以 2 胜取得最终胜利！`;
+                restartBtn.style.display = 'block';
+            } else {
+                // 准备下一局
+                gameCount++;
+                currentStarter = currentStarter === 'human' ? 'ai' : 'human';
+                setTimeout(() => {
+                    startNewGame();
+                }, 2000); // 2秒后自动开始下一局
+            }
+        }
+
+        function updateScoreBoard() {
+            humanScoreEl.innerText = humanWins;
+            aiScoreEl.innerText = aiWins;
+            gameRoundEl.innerText = gameCount;
+        }
+
+        // AI 核心逻辑：启发式评估算法
+        function aiMove() {
+            let maxScore = -1;
+            let bestMoves = [];
+
+            // 遍历所有空位，评估分数
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    if (board[r][c] === EMPTY) {
+                        // AI 下这里的得分 (进攻)
+                        let aiScore = evaluatePoint(r, c, aiColor);
+                        // 人类下这里的得分 (防守)
+                        let humanScore = evaluatePoint(r, c, humanColor);
+                        
+                        // 综合得分（进攻和防守兼顾，略微偏向防守以阻击玩家）
+                        let totalScore = aiScore + humanScore * 1.2;
+
+                        if (totalScore > maxScore) {
+                            maxScore = totalScore;
+                            bestMoves = [{r, c}];
+                        } else if (totalScore === maxScore) {
+                            bestMoves.push({r, c});
+                        }
+                    }
+                }
+            }
+
+            // 从最高分中随机选一个位置 (避免AI下棋过于死板)
+            if (bestMoves.length > 0) {
+                const move = bestMoves[Math.floor(Math.random() * bestMoves.length)];
+                placePiece(move.r, move.c, aiColor);
+            } else {
+                // 兜底策略：如果是第一步且AI先手，下在天元附近
+                placePiece(7, 7, aiColor);
+            }
+        }
+
+        // 评估特定位置如果落下某颜色的棋子能得多少分
+        function evaluatePoint(r, c, color) {
+            let score = 0;
+            const directions = [ [1, 0], [0, 1], [1, 1], [1, -1] ];
+
+            for (let [dr, dc] of directions) {
+                let count = 1;
+                let block = 0; // 记录被堵死的端点数 (0-2)
+                let empty = 0; // 记录相连但中间有空隙的情况(简化版暂不考虑空隙)
+
+                // 正向找
+                for (let i = 1; i <= 4; i++) {
+                    const nr = r + dr * i, nc = c + dc * i;
+                    if (nr < 0 || nr >= BOARD_SIZE || nc < 0 || nc >= BOARD_SIZE) {
+                        block++; break;
+                    }
+                    if (board[nr][nc] === color) {
+                        count++;
+                    } else if (board[nr][nc] === EMPTY) {
+                        break;
+                    } else {
+                        block++; break;
+                    }
+                }
+
+                // 反向找
+                for (let i = 1; i <= 4; i++) {
+                    const nr = r - dr * i, nc = c - dc * i;
+                    if (nr < 0 || nr >= BOARD_SIZE || nc < 0 || nc >= BOARD_SIZE) {
+                        block++; break;
+                    }
+                    if (board[nr][nc] === color) {
+                        count++;
+                    } else if (board[nr][nc] === EMPTY) {
+                        break;
+                    } else {
+                        block++; break;
+                    }
+                }
+
+                // 评分机制
+                if (count >= 5) score += 100000; // 赢棋
+                else if (count === 4) {
+                    if (block === 0) score += 10000; // 活四
+                    else if (block === 1) score += 1000; // 冲四
+                }
+                else if (count === 3) {
+                    if (block === 0) score += 1000; // 活三
+                    else if (block === 1) score += 100; // 眠三
+                }
+                else if (count === 2) {
+                    if (block === 0) score += 100; // 活二
+                    else if (block === 1) score += 10; // 眠二
+                }
+                else if (count === 1) {
+                    if (block === 0) score += 10;
+                }
+            }
+            return score;
+        }
+
+        // 页面加载后立即启动比赛
+        window.onload = startNewMatch;
+
+    </script>
+</body>
+</html>
